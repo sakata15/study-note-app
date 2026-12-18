@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>勉強ノートアプリ</title>
+  <meta name="theme-color" content="#d98ea4">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- 左サイドバー（ノート一覧） -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h1>📒 勉強ノート</h1>
+        <button id="new-note-btn" class="btn-primary">＋ 新しいノート</button>
+      </div>
+      <ul id="note-list" class="note-list"></ul>
+    </aside>
+
+    <!-- 右メインエリア -->
+    <main class="editor-area">
+      <header class="toolbar">
+        <input
+          type="text"
+          id="note-title"
+          class="note-title-input"
+          placeholder="ノートのタイトル"
+        >
+        <div class="toolbar-controls">
+          <div id="cover-color-picker" class="color-picker" title="背表紙テープの色を選ぶ">
+            <button type="button" class="color-dot" data-color="rose" title="ローズピンク"></button>
+            <button type="button" class="color-dot" data-color="mint" title="ミント"></button>
+            <button type="button" class="color-dot" data-color="lavender" title="ラベンダー"></button>
+            <button type="button" class="color-dot" data-color="beige" title="ベージュ"></button>
+            <button type="button" class="color-dot" data-color="slate" title="ブルーグレー"></button>
+            <button type="button" class="color-dot" data-color="mocha" title="モカ"></button>
+          </div>
+          <label for="paper-style">用紙：</label>
+          <select id="paper-style">
+            <option value="blank">無地</option>
+            <option value="lined">罫線</option>
+            <option value="grid">方眼</option>
+          </select>
+
+          <!-- 付箋追加ボタン -->
+          <div class="sticky-controls">
+            <button type="button" id="add-sticky-btn" class="btn-sticky" title="ノートの中にメモ付箋を貼る">＋メモ付箋</button>
+            <button type="button" id="add-tab-btn" class="btn-sticky" title="ノートの端にインデックスを貼る">＋インデックス</button>
+          </div>
+
+          <!-- ズーム操作 -->
+          <div class="zoom-controls" title="ノートの見た目をそのまま拡大・縮小">
+            <button type="button" id="zoom-out-btn" class="btn-zoom">−</button>
+            <button type="button" id="zoom-reset-btn" class="btn-zoom zoom-label">100%</button>
+            <button type="button" id="zoom-in-btn" class="btn-zoom">＋</button>
+          </div>
+
+          <button id="browse-mode-btn" class="btn-toggle" type="button" title="ONにすると文字の上をクリックしてもページがめくれます">
+            どこでもめくる：OFF
+          </button>
+          <button id="delete-note-btn" class="btn-danger">削除</button>
+        </div>
+      </header>
+
+      <!-- 見開きノート本体 -->
+      <div class="desk-area">
+        <button id="prev-page-btn" class="nav-arrow" title="前のページ">◀</button>
+
+        <div class="zoom-viewport">
+          <div id="zoom-sizer" class="zoom-sizer">
+            <div id="zoom-stage" class="zoom-stage">
+              <!-- 表紙ビュー（シンプル・クラフト風＋色変更できる背表紙テープ） -->
+              <div id="cover-view" class="closed-cover theme-rose" title="クリックして表紙をめくる">
+                <div class="cover-spine" aria-hidden="true"></div>
+                <div class="cover-face">
+                  <input
+                    type="text"
+                    id="cover-title-input"
+                    class="cover-title-input"
+                    placeholder="タイトル"
+                  >
+                  <div id="cover-meta" class="cover-meta">罫線 ・ 全 2 ページ</div>
+                </div>
+              </div>
+
+              <!-- 見開きビュー（B5×2枚 固定サイズ） -->
+              <div id="book-cover" class="book-cover theme-rose hidden">
+                <div id="book-spread" class="book-spread">
+                  <!-- 左ページ -->
+                  <div class="page page-left">
+                    <textarea
+                      id="left-page"
+                      class="note-textarea paper-lined"
+                      placeholder="左ページに書く..."
+                      spellcheck="false"
+                    ></textarea>
+                    <div id="left-grid-layer" class="grid-layer hidden" tabindex="-1"></div>
+                    <div id="left-sticky-layer" class="sticky-layer"></div>
+                    <div class="page-footer">
+                      <span id="left-page-num">- 1 -</span>
+                    </div>
+                  </div>
+
+                  <!-- 中央の綴じ目 -->
+                  <div class="spine" aria-hidden="true"></div>
+
+                  <!-- 右ページ -->
+                  <div class="page page-right">
+                    <textarea
+                      id="right-page"
+                      class="note-textarea paper-lined"
+                      placeholder="右ページに書く..."
+                      spellcheck="false"
+                    ></textarea>
+                    <div id="right-grid-layer" class="grid-layer hidden" tabindex="-1"></div>
+                    <div id="right-sticky-layer" class="sticky-layer"></div>
+                    <div class="page-footer">
+                      <span id="right-page-num">- 2 -</span>
+                    </div>
+                  </div>
+
+                  <!-- 「どこでもめくる」ON時のみ有効になる透明クリック層 -->
+                  <div id="browse-overlay" class="browse-overlay hidden">
+                    <div class="browse-half browse-left" title="前のページへ"></div>
+                    <div class="browse-half browse-right" title="次のページへ"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- ノートの右端に飛び出すインデックス -->
+              <div id="edge-tabs" class="edge-tabs" aria-label="インデックス一覧"></div>
+            </div>
+          </div>
+        </div>
+
+        <button id="next-page-btn" class="nav-arrow" title="次の見開き（新しいページも追加できます）">▶</button>
+      </div>
+
+      <footer class="status-bar">
+        <span id="save-status">自動保存済み</span>
+        <span id="spread-indicator">表紙（全 2 ページ）</span>
+        <span id="char-count">合計 0 文字</span>
+      </footer>
+    </main>
+  </div>
+
+  <!-- インデックス追加モーダル -->
+  <div id="tab-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tab-modal-title">
+    <div class="modal-card">
+      <h2 id="tab-modal-title">インデックスを貼る</h2>
+      <div class="modal-field">
+        <label for="tab-label-input">見出し文字</label>
+        <input type="text" id="tab-label-input" maxlength="10" placeholder="例：重要、単語、第1章">
+      </div>
+      <div class="modal-field">
+        <label for="tab-page-select">飛び先ページ</label>
+        <select id="tab-page-select"></select>
+      </div>
+      <div class="modal-field">
+        <span class="modal-label">色</span>
+        <div id="tab-color-picker" class="tab-color-picker">
+          <button type="button" class="tab-color-dot sticky-pink selected" data-color="pink" title="ピンク"></button>
+          <button type="button" class="tab-color-dot sticky-yellow" data-color="yellow" title="イエロー"></button>
+          <button type="button" class="tab-color-dot sticky-mint" data-color="mint" title="ミント"></button>
+          <button type="button" class="tab-color-dot sticky-blue" data-color="blue" title="ブルー"></button>
+          <button type="button" class="tab-color-dot sticky-lavender" data-color="lavender" title="ラベンダー"></button>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="tab-cancel-btn" class="btn-sub">キャンセル</button>
+        <button type="button" id="tab-save-btn" class="btn-primary modal-ok-btn">貼る</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
