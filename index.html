@@ -10,141 +10,155 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="app-container">
-    <!-- 左サイドバー（ノート一覧） -->
-    <aside class="sidebar">
-      <div class="sidebar-header">
-        <h1>📒 勉強ノート</h1>
-        <button id="new-note-btn" class="btn-primary">＋ 新しいノート</button>
+  <!-- ===== 本棚ビュー ===== -->
+  <div id="bookshelf-view" class="bookshelf-view">
+    <header class="shelf-header">
+      <div class="shelf-header-left">
+        <h1>📒 勉強ノート本棚</h1>
+        <span id="shelf-count" class="shelf-count">0 冊</span>
       </div>
-      <ul id="note-list" class="note-list"></ul>
-    </aside>
+      <button id="shelf-new-note-btn" class="btn-primary shelf-add-btn">＋ 新しいノート</button>
+    </header>
 
-    <!-- 右メインエリア -->
-    <main class="editor-area">
-      <header class="toolbar">
-        <input
-          type="text"
-          id="note-title"
-          class="note-title-input"
-          placeholder="ノートのタイトル"
-        >
-        <div class="toolbar-controls">
-          <div id="cover-color-picker" class="color-picker" title="背表紙テープの色を選ぶ">
-            <button type="button" class="color-dot" data-color="rose" title="ローズピンク"></button>
-            <button type="button" class="color-dot" data-color="mint" title="ミント"></button>
-            <button type="button" class="color-dot" data-color="lavender" title="ラベンダー"></button>
-            <button type="button" class="color-dot" data-color="beige" title="ベージュ"></button>
-            <button type="button" class="color-dot" data-color="slate" title="ブルーグレー"></button>
-            <button type="button" class="color-dot" data-color="mocha" title="モカ"></button>
-          </div>
-          <label for="paper-style">用紙：</label>
-          <select id="paper-style">
-            <option value="blank">無地</option>
-            <option value="lined">罫線</option>
-            <option value="grid">方眼</option>
-          </select>
+    <div class="shelf-room">
+      <div id="bookshelf-container" class="bookshelf-container"></div>
+    </div>
+  </div>
 
-          <!-- 付箋追加ボタン -->
-          <div class="sticky-controls">
-            <button type="button" id="add-sticky-btn" class="btn-sticky" title="ノートの中にメモ付箋を貼る">＋メモ付箋</button>
-            <button type="button" id="add-tab-btn" class="btn-sticky" title="ノートの端にインデックスを貼る">＋インデックス</button>
-          </div>
-
-          <!-- ズーム操作 -->
-          <div class="zoom-controls" title="ノートの見た目をそのまま拡大・縮小">
-            <button type="button" id="zoom-out-btn" class="btn-zoom">−</button>
-            <button type="button" id="zoom-reset-btn" class="btn-zoom zoom-label">100%</button>
-            <button type="button" id="zoom-in-btn" class="btn-zoom">＋</button>
-          </div>
-
-          <button id="browse-mode-btn" class="btn-toggle" type="button" title="ONにすると文字の上をクリックしてもページがめくれます">
-            どこでもめくる：OFF
-          </button>
-          <button id="delete-note-btn" class="btn-danger">削除</button>
+  <!-- ===== ノート編集ビュー ===== -->
+  <div id="editor-view" class="editor-area hidden">
+    <header class="toolbar">
+      <button id="back-to-shelf-btn" class="btn-back" type="button" title="本棚に戻る">← 本棚</button>
+      <input
+        type="text"
+        id="note-title"
+        class="note-title-input"
+        placeholder="ノートのタイトル"
+      >
+      <div class="toolbar-controls">
+        <div id="cover-color-picker" class="color-picker" title="背表紙テープの色を選ぶ">
+          <button type="button" class="color-dot" data-color="rose" title="ローズピンク"></button>
+          <button type="button" class="color-dot" data-color="mint" title="ミント"></button>
+          <button type="button" class="color-dot" data-color="lavender" title="ラベンダー"></button>
+          <button type="button" class="color-dot" data-color="beige" title="ベージュ"></button>
+          <button type="button" class="color-dot" data-color="slate" title="ブルーグレー"></button>
+          <button type="button" class="color-dot" data-color="mocha" title="モカ"></button>
         </div>
-      </header>
 
-      <!-- 見開きノート本体 -->
-      <div class="desk-area">
-        <button id="prev-page-btn" class="nav-arrow" title="前のページ">◀</button>
+        <label for="paper-style">用紙：</label>
+        <select id="paper-style">
+          <option value="blank">無地</option>
+          <option value="lined">罫線</option>
+          <option value="grid">方眼</option>
+        </select>
 
-        <div class="zoom-viewport">
-          <div id="zoom-sizer" class="zoom-sizer">
-            <div id="zoom-stage" class="zoom-stage">
-              <!-- 表紙ビュー（シンプル・クラフト風＋色変更できる背表紙テープ） -->
-              <div id="cover-view" class="closed-cover theme-rose" title="クリックして表紙をめくる">
-                <div class="cover-spine" aria-hidden="true"></div>
-                <div class="cover-face">
-                  <input
-                    type="text"
-                    id="cover-title-input"
-                    class="cover-title-input"
-                    placeholder="タイトル"
-                  >
-                  <div id="cover-meta" class="cover-meta">罫線 ・ 全 2 ページ</div>
-                </div>
+        <!-- 表示方法の選択 -->
+        <label for="view-mode">表示：</label>
+        <select id="view-mode" title="ノートの表示方法を切り替える">
+          <option value="auto">自動</option>
+          <option value="spread">見開き</option>
+          <option value="single">1ページ</option>
+        </select>
+
+        <!-- 付箋追加ボタン -->
+        <div class="sticky-controls">
+          <button type="button" id="add-sticky-btn" class="btn-sticky" title="ノートの中にメモ付箋を貼る">＋メモ付箋</button>
+          <button type="button" id="add-tab-btn" class="btn-sticky" title="ノートの端にインデックスを貼る">＋インデックス</button>
+        </div>
+
+        <!-- ズーム操作 -->
+        <div class="zoom-controls" title="ノートの見た目をそのまま拡大・縮小">
+          <button type="button" id="zoom-out-btn" class="btn-zoom">−</button>
+          <button type="button" id="zoom-reset-btn" class="btn-zoom zoom-label">100%</button>
+          <button type="button" id="zoom-in-btn" class="btn-zoom">＋</button>
+        </div>
+
+        <button id="browse-mode-btn" class="btn-toggle" type="button" title="ONにすると文字の上をクリックしてもページがめくれます">
+          どこでもめくる：OFF
+        </button>
+        <button id="delete-note-btn" class="btn-danger">削除</button>
+      </div>
+    </header>
+
+    <!-- 見開き / 1ページ ノート本体 -->
+    <div class="desk-area">
+      <button id="prev-page-btn" class="nav-arrow" title="前のページ">◀</button>
+
+      <div class="zoom-viewport">
+        <div id="zoom-sizer" class="zoom-sizer">
+          <div id="zoom-stage" class="zoom-stage">
+            <!-- 表紙ビュー -->
+            <div id="cover-view" class="closed-cover theme-rose" title="クリックして表紙をめくる">
+              <div class="cover-spine" aria-hidden="true"></div>
+              <div class="cover-face">
+                <input
+                  type="text"
+                  id="cover-title-input"
+                  class="cover-title-input"
+                  placeholder="タイトル"
+                >
+                <div id="cover-meta" class="cover-meta">罫線 ・ 全 2 ページ</div>
               </div>
-
-              <!-- 見開きビュー（B5×2枚 固定サイズ） -->
-              <div id="book-cover" class="book-cover theme-rose hidden">
-                <div id="book-spread" class="book-spread">
-                  <!-- 左ページ -->
-                  <div class="page page-left">
-                    <textarea
-                      id="left-page"
-                      class="note-textarea paper-lined"
-                      placeholder="左ページに書く..."
-                      spellcheck="false"
-                    ></textarea>
-                    <div id="left-grid-layer" class="grid-layer hidden" tabindex="-1"></div>
-                    <div id="left-sticky-layer" class="sticky-layer"></div>
-                    <div class="page-footer">
-                      <span id="left-page-num">- 1 -</span>
-                    </div>
-                  </div>
-
-                  <!-- 中央の綴じ目 -->
-                  <div class="spine" aria-hidden="true"></div>
-
-                  <!-- 右ページ -->
-                  <div class="page page-right">
-                    <textarea
-                      id="right-page"
-                      class="note-textarea paper-lined"
-                      placeholder="右ページに書く..."
-                      spellcheck="false"
-                    ></textarea>
-                    <div id="right-grid-layer" class="grid-layer hidden" tabindex="-1"></div>
-                    <div id="right-sticky-layer" class="sticky-layer"></div>
-                    <div class="page-footer">
-                      <span id="right-page-num">- 2 -</span>
-                    </div>
-                  </div>
-
-                  <!-- 「どこでもめくる」ON時のみ有効になる透明クリック層 -->
-                  <div id="browse-overlay" class="browse-overlay hidden">
-                    <div class="browse-half browse-left" title="前のページへ"></div>
-                    <div class="browse-half browse-right" title="次のページへ"></div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- ノートの右端に飛び出すインデックス -->
-              <div id="edge-tabs" class="edge-tabs" aria-label="インデックス一覧"></div>
             </div>
+
+            <!-- 見開き / 1ページ ビュー -->
+            <div id="book-cover" class="book-cover theme-rose hidden">
+              <div id="book-spread" class="book-spread">
+                <!-- 左ページ（1ページ表示時もこちらを使う） -->
+                <div class="page page-left">
+                  <textarea
+                    id="left-page"
+                    class="note-textarea paper-lined"
+                    placeholder="左ページに書く..."
+                    spellcheck="false"
+                  ></textarea>
+                  <div id="left-grid-layer" class="grid-layer hidden" tabindex="-1"></div>
+                  <div id="left-sticky-layer" class="sticky-layer"></div>
+                  <div class="page-footer">
+                    <span id="left-page-num">- 1 -</span>
+                  </div>
+                </div>
+
+                <!-- 中央の綴じ目 -->
+                <div id="book-spine" class="spine" aria-hidden="true"></div>
+
+                <!-- 右ページ -->
+                <div id="right-page-pane" class="page page-right">
+                  <textarea
+                    id="right-page"
+                    class="note-textarea paper-lined"
+                    placeholder="右ページに書く..."
+                    spellcheck="false"
+                  ></textarea>
+                  <div id="right-grid-layer" class="grid-layer hidden" tabindex="-1"></div>
+                  <div id="right-sticky-layer" class="sticky-layer"></div>
+                  <div class="page-footer">
+                    <span id="right-page-num">- 2 -</span>
+                  </div>
+                </div>
+
+                <!-- 「どこでもめくる」ON時のみ有効になる透明クリック層 -->
+                <div id="browse-overlay" class="browse-overlay hidden">
+                  <div class="browse-half browse-left" title="前のページへ"></div>
+                  <div class="browse-half browse-right" title="次のページへ"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ノートの右端に飛び出すインデックス -->
+            <div id="edge-tabs" class="edge-tabs" aria-label="インデックス一覧"></div>
           </div>
         </div>
-
-        <button id="next-page-btn" class="nav-arrow" title="次の見開き（新しいページも追加できます）">▶</button>
       </div>
 
-      <footer class="status-bar">
-        <span id="save-status">自動保存済み</span>
-        <span id="spread-indicator">表紙（全 2 ページ）</span>
-        <span id="char-count">合計 0 文字</span>
-      </footer>
-    </main>
+      <button id="next-page-btn" class="nav-arrow" title="次のページ（新しいページも追加できます）">▶</button>
+    </div>
+
+    <footer class="status-bar">
+      <span id="save-status">自動保存済み</span>
+      <span id="spread-indicator">表紙（全 2 ページ）</span>
+      <span id="char-count">合計 0 文字</span>
+    </footer>
   </div>
 
   <!-- インデックス追加モーダル -->

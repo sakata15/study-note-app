@@ -1,4 +1,7 @@
 const STORAGE_KEY = "study_notes_app_v1";
+const VIEW_MODE_KEY = "study_notes_view_mode_v1";
+const AUTO_SINGLE_BREAKPOINT = 1180; // A4見開きが収まらなくなったら自動で1ページ表示
+
 const THEME_CLASSES = [
   "theme-rose",
   "theme-mint",
@@ -13,15 +16,24 @@ const STYLE_LABELS = {
   lined: "罫線",
   grid: "方眼"
 };
-const GRID_COLS = 24;
-const GRID_ROWS = 32;
+const GRID_COLS = 27;
+const GRID_ROWS = 37;
+const BOOKS_PER_SHELF = 5;
 
-// 要素の取得
-const noteListEl = document.getElementById("note-list");
-const newNoteBtn = document.getElementById("new-note-btn");
+// ビュー要素
+const bookshelfViewEl = document.getElementById("bookshelf-view");
+const bookshelfContainerEl = document.getElementById("bookshelf-container");
+const shelfCountEl = document.getElementById("shelf-count");
+const shelfNewNoteBtn = document.getElementById("shelf-new-note-btn");
+
+const editorViewEl = document.getElementById("editor-view");
+const backToShelfBtn = document.getElementById("back-to-shelf-btn");
+
+// ツールバー・エディタ要素
 const deleteNoteBtn = document.getElementById("delete-note-btn");
 const noteTitleEl = document.getElementById("note-title");
 const paperStyleEl = document.getElementById("paper-style");
+const viewModeEl = document.getElementById("view-mode");
 const browseModeBtn = document.getElementById("browse-mode-btn");
 const colorDots = document.querySelectorAll(".color-dot");
 
@@ -39,6 +51,8 @@ const coverTitleInputEl = document.getElementById("cover-title-input");
 const coverMetaEl = document.getElementById("cover-meta");
 
 const bookCoverEl = document.getElementById("book-cover");
+const bookSpineEl = document.getElementById("book-spine");
+const rightPagePaneEl = document.getElementById("right-page-pane");
 const leftPageEl = document.getElementById("left-page");
 const rightPageEl = document.getElementById("right-page");
 const leftGridLayerEl = document.getElementById("left-grid-layer");
@@ -71,12 +85,29 @@ const tabSaveBtn = document.getElementById("tab-save-btn");
 // 状態管理
 let notes = [];
 let activeNoteId = null;
-let currentSpread = -1; // -1 = 表紙, 0 = P1・P2, 1 = P3・P4...
+let currentPage = -1; // -1 = 表紙, 0 = 1ページ目, 1 = 2ページ目...
+let viewMode = localStorage.getItem(VIEW_MODE_KEY) || "auto"; // "auto" | "spread" | "single"
+let lastEffectiveSingle = null;
 let isBrowseMode = false;
-let zoomScale = 1.0; // 0.6 ～ 2.0
+let zoomScale = 1.0;
 const ZOOM_STEP = 0.1;
 let selectedTabColor = "pink";
 let selectedCell = null; // { pageIndex, r, c }
+
+function isSingleModeActive() {
+  if (viewMode === "single") return true;
+  if (viewMode === "spread") return false;
+  return window.innerWidth < AUTO_SINGLE_BREAKPOINT;
+}
+
+function getVisiblePageIndices() {
+  if (currentPage === -1) return { leftIndex: -1, rightIndex: -1 };
+  if (isSingleModeActive()) {
+    return { leftIndex: currentPage, rightIndex: -1 };
+  }
+  const leftIndex = currentPage % 2 === 0 ? currentPage : currentPage - 1;
+  return { leftIndex, rightIndex: leftIndex + 1 };
+}
 
 function generateId() {
   return Date.now().toString() + Math.random().toString(36).slice(2, 6);
@@ -123,7 +154,7 @@ function loadNotes() {
   }
 
   activeNoteId = notes[0].id;
-  currentSpread = -1;
+  viewModeEl.value = viewMode;
 }
 
 function saveNotes() {
@@ -154,41 +185,118 @@ function getActiveNote() {
   return notes.find((n) => n.id === activeNoteId);
 }
 
-function renderNoteList() {
-  noteListEl.innerHTML = "";
+// ===== 画面切替（本棚 ⇔ エディタ） =====
+function showBookshelf() {
+  editorViewEl.classList.add("hidden");
+  bookshelfViewEl.classList.remove("hidden");
+  renderBookshelf();
+}
 
-  notes.forEach((note) => {
-    const li = document.createElement("li");
-    li.className = "note-item" + (note.id === activeNoteId ? " active" : "");
+function openNoteFromShelf(noteId) {
+  activeNoteId = noteId;
+  currentPage = -1;
+  selectedCell = null;
+  bookshelfViewEl.classList.add("hidden");
+  editorViewEl.classList.remove("hidden");
+  renderEditor();
+}
 
-    const chip = document.createElement("div");
-    chip.className = `note-color-chip theme-${note.coverColor || "rose"}`;
+function createAndOpenNote() {
+  const colors = ["rose", "mint", "lavender", "beige", "slate", "mocha"];
+  const nextColor = colors[notes.length % colors.length];
+  const newNote = createNoteObject("無題のノート", "lined", nextColor);
+  notes.unshift(newNote);
+  saveNotes();
+  openNoteFromShelf(newNote.id);
+  coverTitleInputEl.focus();
+  coverTitleInputEl.select();
+}
 
-    const body = document.createElement("div");
-    body.className = "note-item-body";
+// ===== 本棚の描画 =====
+function renderBookshelf() {
+  bookshelfContainerEl.innerHTML = "";
+  shelfCountEl.textContent = `${notes.length} 冊`;
 
-    const titleDiv = document.createElement("div");
-    titleDiv.className = "note-item-title";
-    titleDiv.textContent = note.title || "無題のノート";
+  const totalSlots = notes.length + 1;
+  const rowCount = Math.max(2, Math.ceil(totalSlots / BOOKS_PER_SHELF));
 
-    const metaDiv = document.createElement("div");
-    metaDiv.className = "note-item-meta";
-    metaDiv.textContent = `${STYLE_LABELS[note.style] || "無地"} ・ ${note.pages.length}P ・ ${note.updatedAt}`;
+  for (let row = 0; row < rowCount; row++) {
+    const shelfRow = document.createElement("div");
+    shelfRow.className = "shelf-row";
 
-    body.appendChild(titleDiv);
-    body.appendChild(metaDiv);
-    li.appendChild(chip);
-    li.appendChild(body);
+    const start = row * BOOKS_PER_SHELF;
+    const end = start + BOOKS_PER_SHELF;
 
-    li.addEventListener("click", () => {
-      activeNoteId = note.id;
-      currentSpread = -1;
-      selectedCell = null;
-      renderAll();
-    });
+    for (let i = start; i < end; i++) {
+      if (i < notes.length) {
+        const note = notes[i];
+        const bookEl = document.createElement("div");
+        bookEl.className = `shelf-book theme-${note.coverColor || "rose"}`;
+        bookEl.title = `${note.title || "無題のノート"}を開く`;
 
-    noteListEl.appendChild(li);
-  });
+        const spineEl = document.createElement("div");
+        spineEl.className = "shelf-book-spine";
+
+        const faceEl = document.createElement("div");
+        faceEl.className = "shelf-book-face";
+
+        const titleEl = document.createElement("div");
+        titleEl.className = "shelf-book-title";
+        titleEl.textContent = note.title || "無題のノート";
+
+        const metaEl = document.createElement("div");
+        metaEl.className = "shelf-book-meta";
+        metaEl.textContent = `${STYLE_LABELS[note.style] || "無地"} ・ ${note.pages.length}P`;
+
+        faceEl.appendChild(titleEl);
+        faceEl.appendChild(metaEl);
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "shelf-book-del";
+        delBtn.textContent = "×";
+        delBtn.title = "このノートを削除";
+        delBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          deleteNoteById(note.id);
+        });
+
+        bookEl.appendChild(spineEl);
+        bookEl.appendChild(faceEl);
+        bookEl.appendChild(delBtn);
+
+        bookEl.addEventListener("click", () => openNoteFromShelf(note.id));
+        shelfRow.appendChild(bookEl);
+      } else if (i === notes.length) {
+        const addEl = document.createElement("button");
+        addEl.type = "button";
+        addEl.className = "shelf-book-add";
+        addEl.innerHTML = `<span class="shelf-book-add-plus">＋</span><span>新しいノート</span>`;
+        addEl.addEventListener("click", createAndOpenNote);
+        shelfRow.appendChild(addEl);
+      }
+    }
+
+    bookshelfContainerEl.appendChild(shelfRow);
+  }
+}
+
+function deleteNoteById(noteId) {
+  if (notes.length <= 1) {
+    alert("最後の1冊は削除できません。");
+    return;
+  }
+  const target = notes.find((n) => n.id === noteId);
+  if (!target) return;
+
+  if (confirm(`「${target.title || "無題のノート"}」を削除しますか？`)) {
+    notes = notes.filter((n) => n.id !== noteId);
+    if (activeNoteId === noteId) {
+      activeNoteId = notes[0].id;
+    }
+    saveNotes();
+    showBookshelf();
+  }
 }
 
 function applyCoverColor(color) {
@@ -222,11 +330,12 @@ function applyPaperStyle(style) {
 function applyZoom() {
   zoomScale = Math.round(Math.min(2.0, Math.max(0.6, zoomScale)) * 10) / 10;
 
-  const isCover = currentSpread === -1;
+  const isCover = currentPage === -1;
+  const isSingle = isSingleModeActive();
   const note = getActiveNote();
   const hasTabs = note && note.tabs.length > 0;
-  const baseW = (isCover ? 460 : 920) + (hasTabs ? 96 : 0);
-  const baseH = 649;
+  const baseW = (isCover || isSingle ? 530 : 1060) + (hasTabs ? 96 : 0);
+  const baseH = 748;
 
   zoomSizerEl.style.width = `${baseW * zoomScale}px`;
   zoomSizerEl.style.height = `${baseH * zoomScale}px`;
@@ -253,7 +362,8 @@ function setGridCellValue(note, pageIndex, r, c, value) {
 }
 
 function findCellEl(pageIndex, r, c) {
-  const layerEl = pageIndex === currentSpread * 2 ? leftGridLayerEl : rightGridLayerEl;
+  const { leftIndex } = getVisiblePageIndices();
+  const layerEl = pageIndex === leftIndex ? leftGridLayerEl : rightGridLayerEl;
   return layerEl.querySelector(`.grid-cell[data-r="${r}"][data-c="${c}"]`);
 }
 
@@ -270,7 +380,8 @@ function selectGridCell(pageIndex, r, c, shouldFocus = true) {
   if (cellEl) {
     cellEl.classList.add("selected");
     if (shouldFocus) {
-      const layerEl = pageIndex === currentSpread * 2 ? leftGridLayerEl : rightGridLayerEl;
+      const { leftIndex } = getVisiblePageIndices();
+      const layerEl = pageIndex === leftIndex ? leftGridLayerEl : rightGridLayerEl;
       layerEl.focus({ preventScroll: true });
     }
   }
@@ -304,7 +415,6 @@ function startCellEdit(cellEl, note, pageIndex, r, c, initialChar = null) {
       touchUpdatedAt(note);
       saveNotes();
       updateCharCount();
-      renderNoteList();
     }
 
     input.remove();
@@ -428,7 +538,6 @@ function renderGridForPage(layerEl, pageIndex, note) {
       touchUpdatedAt(note);
       saveNotes();
       updateCharCount();
-      renderNoteList();
     } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       startCellEdit(activeCellEl, note, pageIndex, r, c, e.key);
@@ -464,10 +573,9 @@ function renderGridForPage(layerEl, pageIndex, note) {
     touchUpdatedAt(note);
     saveNotes();
     updateCharCount();
-    renderNoteList();
   };
 
-  // 貼り付け（Ctrl+V / Cmd+V）※エクセルからの複数行・複数列の貼り付けにも対応
+  // 貼り付け（Ctrl+V / Cmd+V）
   layerEl.onpaste = (e) => {
     if (e.target.tagName === "INPUT") return;
     if (!selectedCell || selectedCell.pageIndex !== pageIndex) return;
@@ -500,7 +608,6 @@ function renderGridForPage(layerEl, pageIndex, note) {
     touchUpdatedAt(note);
     saveNotes();
     updateCharCount();
-    renderNoteList();
   };
 
   layerEl.appendChild(table);
@@ -602,10 +709,10 @@ function renderEdgeTabs(note) {
   if (!note || note.tabs.length === 0) return;
 
   const sortedTabs = [...note.tabs].sort((a, b) => a.pageIndex - b.pageIndex);
+  const { leftIndex, rightIndex } = getVisiblePageIndices();
 
   sortedTabs.forEach((tab) => {
-    const targetSpread = Math.floor(tab.pageIndex / 2);
-    const isActive = currentSpread === targetSpread;
+    const isActive = tab.pageIndex === leftIndex || tab.pageIndex === rightIndex;
 
     const btn = document.createElement("div");
     btn.className = `edge-tab sticky-${tab.color || "pink"}${isActive ? " active" : ""}`;
@@ -630,7 +737,7 @@ function renderEdgeTabs(note) {
     });
 
     btn.addEventListener("click", () => {
-      currentSpread = targetSpread;
+      currentPage = tab.pageIndex;
       selectedCell = null;
       renderEditor();
     });
@@ -645,18 +752,25 @@ function renderEditor() {
   const note = getActiveNote();
   if (!note) return;
 
-  const totalSpreads = note.pages.length / 2;
-  if (currentSpread >= totalSpreads) {
-    currentSpread = totalSpreads - 1;
+  const isSingle = isSingleModeActive();
+  lastEffectiveSingle = isSingle;
+
+  if (currentPage >= note.pages.length) {
+    currentPage = note.pages.length - 1;
   }
 
   noteTitleEl.value = note.title;
   coverTitleInputEl.value = note.title;
   paperStyleEl.value = note.style;
+  viewModeEl.value = viewMode;
   applyCoverColor(note.coverColor);
   applyPaperStyle(note.style);
 
-  if (currentSpread === -1) {
+  bookCoverEl.classList.toggle("single-mode", isSingle);
+  bookSpineEl.classList.toggle("hidden", isSingle);
+  rightPagePaneEl.classList.toggle("hidden", isSingle);
+
+  if (currentPage === -1) {
     coverViewEl.classList.remove("hidden");
     bookCoverEl.classList.add("hidden");
     coverMetaEl.textContent = `${STYLE_LABELS[note.style] || "無地"} ・ 全 ${note.pages.length} ページ`;
@@ -666,25 +780,37 @@ function renderEditor() {
     coverViewEl.classList.add("hidden");
     bookCoverEl.classList.remove("hidden");
 
-    const leftIndex = currentSpread * 2;
-    const rightIndex = leftIndex + 1;
+    const { leftIndex, rightIndex } = getVisiblePageIndices();
 
     if (note.style === "grid") {
       renderGridForPage(leftGridLayerEl, leftIndex, note);
-      renderGridForPage(rightGridLayerEl, rightIndex, note);
+      if (!isSingle) {
+        renderGridForPage(rightGridLayerEl, rightIndex, note);
+      }
     } else {
       leftPageEl.value = note.pages[leftIndex] || "";
-      rightPageEl.value = note.pages[rightIndex] || "";
+      leftPageEl.placeholder = isSingle ? "ここに書く..." : "左ページに書く...";
+      if (!isSingle) {
+        rightPageEl.value = note.pages[rightIndex] || "";
+      }
     }
 
     leftPageNumEl.textContent = `- ${leftIndex + 1} -`;
-    rightPageNumEl.textContent = `- ${rightIndex + 1} -`;
-
     renderStickiesForPage(leftStickyLayerEl, leftIndex, note);
-    renderStickiesForPage(rightStickyLayerEl, rightIndex, note);
+
+    if (!isSingle) {
+      rightPageNumEl.textContent = `- ${rightIndex + 1} -`;
+      renderStickiesForPage(rightStickyLayerEl, rightIndex, note);
+    }
 
     prevPageBtn.disabled = false;
-    spreadIndicatorEl.textContent = `見開き ${currentSpread + 1} / ${totalSpreads}（全 ${note.pages.length} ページ）`;
+    if (isSingle) {
+      spreadIndicatorEl.textContent = `${leftIndex + 1} / ${note.pages.length} ページ`;
+    } else {
+      const totalSpreads = note.pages.length / 2;
+      const spreadNum = Math.floor(leftIndex / 2) + 1;
+      spreadIndicatorEl.textContent = `見開き ${spreadNum} / ${totalSpreads}（全 ${note.pages.length} ページ）`;
+    }
   }
 
   renderEdgeTabs(note);
@@ -707,11 +833,6 @@ function updateCharCount() {
   charCountEl.textContent = `合計 ${textTotal + gridTotal} 文字`;
 }
 
-function renderAll() {
-  renderNoteList();
-  renderEditor();
-}
-
 function touchUpdatedAt(note) {
   note.updatedAt = new Date().toLocaleString("ja-JP", {
     month: "numeric",
@@ -729,24 +850,29 @@ function updateTitle(newTitle) {
   coverTitleInputEl.value = newTitle;
   touchUpdatedAt(note);
   saveNotes();
-  renderNoteList();
 }
 
 function goNext() {
   const note = getActiveNote();
   if (!note) return;
 
-  if (currentSpread === -1) {
-    currentSpread = 0;
-  } else {
-    const totalSpreads = note.pages.length / 2;
-    if (currentSpread === totalSpreads - 1) {
+  if (currentPage === -1) {
+    currentPage = 0;
+  } else if (isSingleModeActive()) {
+    if (currentPage >= note.pages.length - 1) {
       note.pages.push("", "");
       touchUpdatedAt(note);
       saveNotes();
-      renderNoteList();
     }
-    currentSpread++;
+    currentPage++;
+  } else {
+    const { leftIndex } = getVisiblePageIndices();
+    if (leftIndex + 2 >= note.pages.length) {
+      note.pages.push("", "");
+      touchUpdatedAt(note);
+      saveNotes();
+    }
+    currentPage = leftIndex + 2;
   }
 
   selectedCell = null;
@@ -754,8 +880,15 @@ function goNext() {
 }
 
 function goPrev() {
-  if (currentSpread <= -1) return;
-  currentSpread--;
+  if (currentPage <= -1) return;
+
+  if (isSingleModeActive()) {
+    currentPage--;
+  } else {
+    const { leftIndex } = getVisiblePageIndices();
+    currentPage = leftIndex <= 0 ? -1 : leftIndex - 2;
+  }
+
   selectedCell = null;
   renderEditor();
 }
@@ -773,7 +906,7 @@ function openTabModal() {
     tabPageSelectEl.appendChild(opt);
   });
 
-  const defaultPage = currentSpread >= 0 ? currentSpread * 2 : 0;
+  const defaultPage = currentPage >= 0 ? currentPage : 0;
   tabPageSelectEl.value = defaultPage;
   tabLabelInputEl.value = "";
   tabModalEl.classList.remove("hidden");
@@ -786,23 +919,44 @@ function closeTabModal() {
 
 // ===== イベント設定 =====
 
+shelfNewNoteBtn.addEventListener("click", createAndOpenNote);
+backToShelfBtn.addEventListener("click", showBookshelf);
+
+// 表示方法の切替（自動 / 見開き / 1ページ）
+viewModeEl.addEventListener("change", () => {
+  viewMode = viewModeEl.value;
+  localStorage.setItem(VIEW_MODE_KEY, viewMode);
+  selectedCell = null;
+  renderEditor();
+});
+
+// 画面幅が変わったら「自動」モード時に見開き⇔1ページを自動切替
+window.addEventListener("resize", () => {
+  if (editorViewEl.classList.contains("hidden")) return;
+  if (viewMode !== "auto") return;
+  if (isSingleModeActive() !== lastEffectiveSingle) {
+    selectedCell = null;
+    renderEditor();
+  }
+});
+
 addStickyBtn.addEventListener("click", () => {
   const note = getActiveNote();
   if (!note) return;
 
-  if (currentSpread === -1) {
-    currentSpread = 0;
+  if (currentPage === -1) {
+    currentPage = 0;
   }
 
-  const pageIndex = currentSpread * 2;
-  const countOnPage = note.stickies.filter((s) => s.pageIndex === pageIndex).length;
+  const { leftIndex } = getVisiblePageIndices();
+  const countOnPage = note.stickies.filter((s) => s.pageIndex === leftIndex).length;
   const offset = (countOnPage % 5) * 18;
   const color = STICKY_COLORS[note.stickies.length % STICKY_COLORS.length];
 
   note.stickies.push({
     id: generateId(),
-    pageIndex,
-    x: 240 + offset,
+    pageIndex: leftIndex,
+    x: 220 + offset,
     y: 40 + offset,
     text: "",
     color
@@ -901,20 +1055,6 @@ browseRightEl.addEventListener("click", goNext);
 nextPageBtn.addEventListener("click", goNext);
 prevPageBtn.addEventListener("click", goPrev);
 
-newNoteBtn.addEventListener("click", () => {
-  const colors = ["rose", "mint", "lavender", "beige", "slate", "mocha"];
-  const nextColor = colors[notes.length % colors.length];
-  const newNote = createNoteObject("無題のノート", paperStyleEl.value, nextColor);
-  notes.unshift(newNote);
-  activeNoteId = newNote.id;
-  currentSpread = -1;
-  selectedCell = null;
-  saveNotes();
-  renderAll();
-  coverTitleInputEl.focus();
-  coverTitleInputEl.select();
-});
-
 noteTitleEl.addEventListener("input", () => updateTitle(noteTitleEl.value));
 coverTitleInputEl.addEventListener("input", () => updateTitle(coverTitleInputEl.value));
 
@@ -926,7 +1066,6 @@ colorDots.forEach((dot) => {
     applyCoverColor(note.coverColor);
     touchUpdatedAt(note);
     saveNotes();
-    renderNoteList();
   });
 });
 
@@ -937,50 +1076,37 @@ paperStyleEl.addEventListener("change", () => {
   selectedCell = null;
   touchUpdatedAt(note);
   saveNotes();
-  renderAll();
+  renderEditor();
 });
 
 leftPageEl.addEventListener("input", () => {
   const note = getActiveNote();
-  if (!note || currentSpread < 0) return;
-  note.pages[currentSpread * 2] = leftPageEl.value;
+  const { leftIndex } = getVisiblePageIndices();
+  if (!note || leftIndex < 0) return;
+  note.pages[leftIndex] = leftPageEl.value;
   touchUpdatedAt(note);
   updateCharCount();
   saveNotes();
-  renderNoteList();
 });
 
 rightPageEl.addEventListener("input", () => {
   const note = getActiveNote();
-  if (!note || currentSpread < 0) return;
-  note.pages[currentSpread * 2 + 1] = rightPageEl.value;
+  const { rightIndex } = getVisiblePageIndices();
+  if (!note || rightIndex < 0) return;
+  note.pages[rightIndex] = rightPageEl.value;
   touchUpdatedAt(note);
   updateCharCount();
   saveNotes();
-  renderNoteList();
 });
 
 deleteNoteBtn.addEventListener("click", () => {
-  if (notes.length <= 1) {
-    alert("最後の1冊は削除できません。");
-    return;
-  }
   const note = getActiveNote();
-  if (!note) return;
-
-  if (confirm(`「${note.title || "無題のノート"}」を削除しますか？`)) {
-    notes = notes.filter((n) => n.id !== activeNoteId);
-    activeNoteId = notes[0].id;
-    currentSpread = -1;
-    selectedCell = null;
-    saveNotes();
-    renderAll();
-  }
+  if (note) deleteNoteById(note.id);
 });
 
-// 初期化
+// 初期化（まずは本棚を表示）
 loadNotes();
-renderAll();
+showBookshelf();
 
 // Service Worker 登録（自動更新）
 if ("serviceWorker" in navigator) {
