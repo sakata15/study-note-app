@@ -17,7 +17,12 @@
         <h1>📒 勉強ノート本棚</h1>
         <span id="shelf-count" class="shelf-count">0 冊</span>
       </div>
-      <button id="shelf-new-note-btn" class="btn-primary shelf-add-btn">＋ 新しいノート</button>
+      <div class="shelf-header-actions">
+        <button id="export-json-btn" class="btn-sub-header" type="button" title="PDFも含めてJSONで書き出す">書き出し</button>
+        <button id="import-json-btn" class="btn-sub-header" type="button" title="書き出したJSONを読み込む">読み込み</button>
+        <input type="file" id="import-json-input" accept="application/json,.json" hidden>
+        <button id="shelf-new-note-btn" class="btn-primary shelf-add-btn" type="button">＋ 新しいノート</button>
+      </div>
     </header>
 
     <div class="shelf-room">
@@ -60,8 +65,22 @@
           <option value="single">1ページ</option>
         </select>
 
-        <!-- 付箋追加ボタン -->
+        <!-- 蛍光ペン操作 -->
+        <div class="marker-controls" title="ドラッグで真っ直ぐ蛍光ペンを引けます（右クリックでも削除可能）">
+          <button type="button" id="marker-mode-btn" class="btn-marker">蛍光ペン</button>
+          <div id="marker-color-picker" class="marker-color-picker">
+            <button type="button" class="marker-dot marker-yellow selected" data-color="yellow" title="イエロー"></button>
+            <button type="button" class="marker-dot marker-pink" data-color="pink" title="ピンク"></button>
+            <button type="button" class="marker-dot marker-blue" data-color="blue" title="ブルー"></button>
+            <button type="button" class="marker-dot marker-green" data-color="green" title="グリーン"></button>
+          </div>
+          <button type="button" id="marker-eraser-btn" class="btn-marker-eraser" title="ONにして蛍光ペンをクリックすると消せます">消す</button>
+        </div>
+
+        <!-- 付箋・PDF追加ボタン -->
         <div class="sticky-controls">
+          <button type="button" id="import-pdf-btn" class="btn-pdf" title="PDFの各ページをノートに取り込む">＋PDF</button>
+          <input type="file" id="import-pdf-input" accept="application/pdf,.pdf" hidden>
           <button type="button" id="add-sticky-btn" class="btn-sticky" title="ノートの中にメモ付箋を貼る">＋メモ付箋</button>
           <button type="button" id="add-tab-btn" class="btn-sticky" title="ノートの端にインデックスを貼る">＋インデックス</button>
         </div>
@@ -76,7 +95,7 @@
         <button id="browse-mode-btn" class="btn-toggle" type="button" title="ONにすると文字の上をクリックしてもページがめくれます">
           どこでもめくる：OFF
         </button>
-        <button id="delete-note-btn" class="btn-danger">削除</button>
+        <button id="delete-note-btn" class="btn-danger" type="button">削除</button>
       </div>
     </header>
 
@@ -113,6 +132,8 @@
                     spellcheck="false"
                   ></textarea>
                   <div id="left-grid-layer" class="grid-layer hidden" tabindex="-1"></div>
+                  <div id="left-pdf-layer" class="pdf-layer hidden"></div>
+                  <div id="left-marker-layer" class="marker-layer"></div>
                   <div id="left-sticky-layer" class="sticky-layer"></div>
                   <div class="page-footer">
                     <span id="left-page-num">- 1 -</span>
@@ -131,6 +152,8 @@
                     spellcheck="false"
                   ></textarea>
                   <div id="right-grid-layer" class="grid-layer hidden" tabindex="-1"></div>
+                  <div id="right-pdf-layer" class="pdf-layer hidden"></div>
+                  <div id="right-marker-layer" class="marker-layer"></div>
                   <div id="right-sticky-layer" class="sticky-layer"></div>
                   <div class="page-footer">
                     <span id="right-page-num">- 2 -</span>
@@ -190,6 +213,8 @@
     </div>
   </div>
 
+  <!-- PDF.js（PDFをページごとの画像に変換するために使用） -->
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.4.120/legacy/build/pdf.min.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

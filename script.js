@@ -2,6 +2,16 @@ const STORAGE_KEY = "study_notes_app_v1";
 const VIEW_MODE_KEY = "study_notes_view_mode_v1";
 const AUTO_SINGLE_BREAKPOINT = 1180; // A4見開きが収まらなくなったら自動で1ページ表示
 
+const PDF_DB_NAME = "study_notes_pdf_db_v1";
+const PDF_STORE_NAME = "pdf_images";
+
+const MARKER_THICKNESS = 12;
+
+if (window.pdfjsLib) {
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.4.120/legacy/build/pdf.worker.min.js";
+}
+
 const THEME_CLASSES = [
   "theme-rose",
   "theme-mint",
@@ -25,6 +35,9 @@ const bookshelfViewEl = document.getElementById("bookshelf-view");
 const bookshelfContainerEl = document.getElementById("bookshelf-container");
 const shelfCountEl = document.getElementById("shelf-count");
 const shelfNewNoteBtn = document.getElementById("shelf-new-note-btn");
+const exportJsonBtn = document.getElementById("export-json-btn");
+const importJsonBtn = document.getElementById("import-json-btn");
+const importJsonInputEl = document.getElementById("import-json-input");
 
 const editorViewEl = document.getElementById("editor-view");
 const backToShelfBtn = document.getElementById("back-to-shelf-btn");
@@ -37,6 +50,12 @@ const viewModeEl = document.getElementById("view-mode");
 const browseModeBtn = document.getElementById("browse-mode-btn");
 const colorDots = document.querySelectorAll(".color-dot");
 
+const markerModeBtn = document.getElementById("marker-mode-btn");
+const markerEraserBtn = document.getElementById("marker-eraser-btn");
+const markerDots = document.querySelectorAll(".marker-dot");
+
+const importPdfBtn = document.getElementById("import-pdf-btn");
+const importPdfInputEl = document.getElementById("import-pdf-input");
 const addStickyBtn = document.getElementById("add-sticky-btn");
 const addTabBtn = document.getElementById("add-tab-btn");
 
@@ -57,6 +76,10 @@ const leftPageEl = document.getElementById("left-page");
 const rightPageEl = document.getElementById("right-page");
 const leftGridLayerEl = document.getElementById("left-grid-layer");
 const rightGridLayerEl = document.getElementById("right-grid-layer");
+const leftPdfLayerEl = document.getElementById("left-pdf-layer");
+const rightPdfLayerEl = document.getElementById("right-pdf-layer");
+const leftMarkerLayerEl = document.getElementById("left-marker-layer");
+const rightMarkerLayerEl = document.getElementById("right-marker-layer");
 const leftStickyLayerEl = document.getElementById("left-sticky-layer");
 const rightStickyLayerEl = document.getElementById("right-sticky-layer");
 const leftPageNumEl = document.getElementById("left-page-num");
@@ -89,10 +112,71 @@ let currentPage = -1; // -1 = 表紙, 0 = 1ページ目, 1 = 2ページ目...
 let viewMode = localStorage.getItem(VIEW_MODE_KEY) || "auto"; // "auto" | "spread" | "single"
 let lastEffectiveSingle = null;
 let isBrowseMode = false;
+let markerTool = "none"; // "none" | "draw" | "erase"
+let markerColor = "yellow";
 let zoomScale = 1.0;
 const ZOOM_STEP = 0.1;
 let selectedTabColor = "pink";
 let selectedCell = null; // { pageIndex, r, c }
+
+// ===== IndexedDB（PDF画像保存用） =====
+let pdfDbPromise = null;
+
+function openPdfDb() {
+  if (pdfDbPromise) return pdfDbPromise;
+  pdfDbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(PDF_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(PDF_STORE_NAME)) {
+        db.createObjectStore(PDF_STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return pdfDbPromise;
+}
+
+async function idbPutImage(id, dataUrl) {
+  const db = await openPdfDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(PDF_STORE_NAME, "readwrite");
+    tx.objectStore(PDF_STORE_NAME).put(dataUrl, id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function idbGetImage(id) {
+  const db = await openPdfDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(PDF_STORE_NAME, "readonly");
+    const req = tx.objectStore(PDF_STORE_NAME).get(id);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbDeleteImage(id) {
+  const db = await openPdfDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(PDF_STORE_NAME, "readwrite");
+    tx.objectStore(PDF_STORE_NAME).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function idbClearImages() {
+  const db = await openPdfDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(PDF_STORE_NAME, "readwrite");
+    tx.objectStore(PDF_STORE_NAME).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
 
 function isSingleModeActive() {
   if (viewMode === "single") return true;
@@ -121,6 +205,8 @@ function normalizeNote(note) {
   if (note.pages.length < 2) note.pages.push("");
   if (note.pages.length % 2 !== 0) note.pages.push("");
   if (!note.gridPages || typeof note.gridPages !== "object") note.gridPages = {};
+  if (!note.pdfPages || typeof note.pdfPages !== "object") note.pdfPages = {};
+  if (!Array.isArray(note.markers)) note.markers = [];
   if (!note.coverColor) note.coverColor = "rose";
   if (!Array.isArray(note.stickies)) note.stickies = [];
   if (!Array.isArray(note.tabs)) note.tabs = [];
@@ -146,8 +232,8 @@ function loadNotes() {
       "5,1": "Ctrl+C / X / V（MacはCmd）でコピペOK"
     };
     initialNote.gridPages[1] = {
-      "1,1": "長い文章も右のマスへそのまま表示されます。",
-      "3,1": "上の「＋メモ付箋」「＋インデックス」も使えます。"
+      "1,1": "上の「蛍光ペン」で真っ直ぐマーカーが引けます。",
+      "3,1": "「＋PDF」でExcel出力のPDFを取り込めます。"
     };
     notes.push(initialNote);
     saveNotes();
@@ -170,6 +256,8 @@ function createNoteObject(title = "無題のノート", style = "lined", coverCo
     coverColor,
     pages: ["", ""],
     gridPages: {},
+    pdfPages: {},
+    markers: [],
     stickies: [],
     tabs: [],
     updatedAt: new Date().toLocaleString("ja-JP", {
@@ -185,8 +273,317 @@ function getActiveNote() {
   return notes.find((n) => n.id === activeNoteId);
 }
 
+// ===== 蛍光ペンツール切替 & 描画 =====
+function updateMarkerToolUI() {
+  markerModeBtn.classList.toggle("active", markerTool === "draw");
+  markerEraserBtn.classList.toggle("active", markerTool === "erase");
+
+  [leftMarkerLayerEl, rightMarkerLayerEl].forEach((layer) => {
+    layer.classList.toggle("drawing", markerTool === "draw");
+    layer.classList.toggle("erasing", markerTool === "erase");
+  });
+
+  if (markerTool !== "none" && isBrowseMode) {
+    isBrowseMode = false;
+    browseModeBtn.classList.remove("active");
+    browseModeBtn.textContent = "どこでもめくる：OFF";
+    browseOverlayEl.classList.add("hidden");
+  }
+}
+
+function applyMarkerRect(el, marker) {
+  el.style.left = `${marker.x}px`;
+  el.style.top = `${marker.y}px`;
+  el.style.width = `${marker.w}px`;
+  el.style.height = `${marker.h}px`;
+}
+
+function renderMarkersForPage(layerEl, pageIndex, note) {
+  layerEl.innerHTML = "";
+  const pageMarkers = (note.markers || []).filter((m) => m.pageIndex === pageIndex);
+
+  pageMarkers.forEach((marker) => {
+    const el = document.createElement("div");
+    el.className = `marker-line marker-${marker.color || "yellow"}`;
+    applyMarkerRect(el, marker);
+
+    const removeMarker = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      note.markers = note.markers.filter((m) => m.id !== marker.id);
+      touchUpdatedAt(note);
+      saveNotes();
+      renderMarkersForPage(layerEl, pageIndex, note);
+    };
+
+    el.addEventListener("contextmenu", removeMarker);
+    el.addEventListener("click", (e) => {
+      if (markerTool === "erase") removeMarker(e);
+    });
+
+    layerEl.appendChild(el);
+  });
+
+  // ドラッグで真っ直ぐ蛍光ペンを引く
+  layerEl.onpointerdown = (e) => {
+    if (markerTool !== "draw" || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const rect = layerEl.getBoundingClientRect();
+    const startX = (e.clientX - rect.left) / zoomScale;
+    const startY = (e.clientY - rect.top) / zoomScale;
+    const maxW = layerEl.clientWidth;
+    const maxH = layerEl.clientHeight;
+
+    const preview = document.createElement("div");
+    preview.className = `marker-line preview marker-${markerColor}`;
+    layerEl.appendChild(preview);
+
+    let currentRect = null;
+
+    const calcSnappedRect = (clientX, clientY) => {
+      const curX = Math.max(0, Math.min(maxW, (clientX - rect.left) / zoomScale));
+      const curY = Math.max(0, Math.min(maxH, (clientY - rect.top) / zoomScale));
+      const dx = curX - startX;
+      const dy = curY - startY;
+
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        // 水平に真っ直ぐ
+        const x = Math.round(Math.min(startX, curX));
+        const y = Math.round(Math.max(0, Math.min(maxH - MARKER_THICKNESS, startY - MARKER_THICKNESS / 2)));
+        const w = Math.round(Math.abs(dx));
+        return { x, y, w, h: MARKER_THICKNESS };
+      } else {
+        // 垂直に真っ直ぐ
+        const x = Math.round(Math.max(0, Math.min(maxW - MARKER_THICKNESS, startX - MARKER_THICKNESS / 2)));
+        const y = Math.round(Math.min(startY, curY));
+        const h = Math.round(Math.abs(dy));
+        return { x, y, w: MARKER_THICKNESS, h };
+      }
+    };
+
+    const onMove = (ev) => {
+      currentRect = calcSnappedRect(ev.clientX, ev.clientY);
+      applyMarkerRect(preview, currentRect);
+    };
+
+    const onUp = () => {
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      preview.remove();
+
+      if (currentRect && (currentRect.w >= 8 && currentRect.h >= 8)) {
+        note.markers.push({
+          id: generateId(),
+          pageIndex,
+          color: markerColor,
+          ...currentRect
+        });
+        touchUpdatedAt(note);
+        saveNotes();
+        renderMarkersForPage(layerEl, pageIndex, note);
+      }
+    };
+
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+  };
+}
+
+// ===== JSON 書き出し・読み込み（PDF画像含む） =====
+async function exportAllToJson() {
+  try {
+    const pdfImages = {};
+    for (const note of notes) {
+      const pdfMap = note.pdfPages || {};
+      for (const imageId of Object.values(pdfMap)) {
+        if (imageId && !pdfImages[imageId]) {
+          const dataUrl = await idbGetImage(imageId);
+          if (dataUrl) pdfImages[imageId] = dataUrl;
+        }
+      }
+    }
+
+    const payload = {
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      viewMode,
+      notes,
+      pdfImages
+    };
+
+    const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const dateStr = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `study-notes-${dateStr}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    console.error("JSON書き出し失敗:", err);
+    alert("書き出しに失敗しました。");
+  }
+}
+
+async function importAllFromJson(file) {
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+
+    if (!data || !Array.isArray(data.notes) || data.notes.length === 0) {
+      alert("有効なノートバックアップJSONではありません。");
+      return;
+    }
+
+    const ok = confirm(
+      `JSONファイル（${data.notes.length} 冊）を読み込みます。\n現在のノートは上書きされます。よろしいですか？`
+    );
+    if (!ok) return;
+
+    await idbClearImages();
+    if (data.pdfImages && typeof data.pdfImages === "object") {
+      for (const [id, dataUrl] of Object.entries(data.pdfImages)) {
+        await idbPutImage(id, dataUrl);
+      }
+    }
+
+    notes = data.notes.map(normalizeNote);
+    if (data.viewMode && ["auto", "spread", "single"].includes(data.viewMode)) {
+      viewMode = data.viewMode;
+      localStorage.setItem(VIEW_MODE_KEY, viewMode);
+      viewModeEl.value = viewMode;
+    }
+
+    activeNoteId = notes[0].id;
+    currentPage = -1;
+    selectedCell = null;
+    saveNotes();
+    showBookshelf();
+    alert("読み込みが完了しました。");
+  } catch (err) {
+    console.error("JSON読み込み失敗:", err);
+    alert("JSONファイルの読み込みに失敗しました。");
+  }
+}
+
+// ===== PDF 取り込み =====
+async function importPdfIntoActiveNote(file) {
+  const note = getActiveNote();
+  if (!note) return;
+
+  if (!window.pdfjsLib) {
+    alert("PDF.jsの読み込みに失敗しました。ネット接続を確認してください。");
+    return;
+  }
+
+  try {
+    saveStatusEl.textContent = "PDF読み込み中...";
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const totalPdfPages = pdf.numPages;
+
+    let startPageIndex = currentPage >= 0 ? currentPage : 0;
+    if (note.pdfPages[startPageIndex]) {
+      startPageIndex = note.pages.length;
+    }
+
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+
+    for (let i = 1; i <= totalPdfPages; i++) {
+      saveStatusEl.textContent = `PDF変換中... ${i} / ${totalPdfPages}`;
+      const pdfPage = await pdf.getPage(i);
+      const viewport = pdfPage.getViewport({ scale: 1.8 });
+
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      await pdfPage.render({ canvasContext: ctx, viewport }).promise;
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+
+      const targetPageIndex = startPageIndex + (i - 1);
+      while (note.pages.length <= targetPageIndex) {
+        note.pages.push("", "");
+      }
+
+      const oldImgId = note.pdfPages[targetPageIndex];
+      if (oldImgId) {
+        await idbDeleteImage(oldImgId);
+      }
+
+      const newImgId = `pdf_${generateId()}_${i}`;
+      await idbPutImage(newImgId, dataUrl);
+      note.pdfPages[targetPageIndex] = newImgId;
+    }
+
+    if (note.pages.length % 2 !== 0) {
+      note.pages.push("");
+    }
+
+    touchUpdatedAt(note);
+    saveNotes();
+    currentPage = startPageIndex;
+    selectedCell = null;
+    renderEditor();
+    saveStatusEl.textContent = `PDF ${totalPdfPages}ページを取り込み済み`;
+  } catch (err) {
+    console.error("PDF取り込み失敗:", err);
+    saveStatusEl.textContent = "PDF取り込み失敗";
+    alert("PDFの取り込みに失敗しました。ファイルを確認してください。");
+  }
+}
+
+async function renderPdfLayer(layerEl, pageIndex, note) {
+  const imageId = note.pdfPages ? note.pdfPages[pageIndex] : null;
+  if (!imageId) {
+    layerEl.innerHTML = "";
+    return;
+  }
+
+  layerEl.innerHTML = "";
+  const dataUrl = await idbGetImage(imageId);
+
+  const { leftIndex, rightIndex } = getVisiblePageIndices();
+  if (pageIndex !== leftIndex && pageIndex !== rightIndex) return;
+
+  if (!dataUrl) {
+    layerEl.innerHTML = `<span style="font-size:12px;color:#aa8a95;">PDF画像が見つかりません</span>`;
+    return;
+  }
+
+  const img = document.createElement("img");
+  img.className = "pdf-page-img";
+  img.src = dataUrl;
+  img.alt = `PDF ${pageIndex + 1}ページ目`;
+
+  const removeBtn = document.createElement("button");
+  removeBtn.type = "button";
+  removeBtn.className = "pdf-remove-btn";
+  removeBtn.textContent = "× PDFを外す";
+  removeBtn.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (!confirm("このページのPDFを外しますか？")) return;
+    delete note.pdfPages[pageIndex];
+    await idbDeleteImage(imageId);
+    touchUpdatedAt(note);
+    saveNotes();
+    renderEditor();
+  });
+
+  layerEl.appendChild(img);
+  layerEl.appendChild(removeBtn);
+}
+
 // ===== 画面切替（本棚 ⇔ エディタ） =====
 function showBookshelf() {
+  markerTool = "none";
+  updateMarkerToolUI();
   editorViewEl.classList.add("hidden");
   bookshelfViewEl.classList.remove("hidden");
   renderBookshelf();
@@ -196,6 +593,8 @@ function openNoteFromShelf(noteId) {
   activeNoteId = noteId;
   currentPage = -1;
   selectedCell = null;
+  markerTool = "none";
+  updateMarkerToolUI();
   bookshelfViewEl.classList.add("hidden");
   editorViewEl.classList.remove("hidden");
   renderEditor();
@@ -244,9 +643,13 @@ function renderBookshelf() {
         titleEl.className = "shelf-book-title";
         titleEl.textContent = note.title || "無題のノート";
 
+        const pdfCount = Object.keys(note.pdfPages || {}).length;
         const metaEl = document.createElement("div");
         metaEl.className = "shelf-book-meta";
-        metaEl.textContent = `${STYLE_LABELS[note.style] || "無地"} ・ ${note.pages.length}P`;
+        metaEl.textContent =
+          pdfCount > 0
+            ? `${STYLE_LABELS[note.style] || "無地"} ・ ${note.pages.length}P (PDF:${pdfCount})`
+            : `${STYLE_LABELS[note.style] || "無地"} ・ ${note.pages.length}P`;
 
         faceEl.appendChild(titleEl);
         faceEl.appendChild(metaEl);
@@ -281,7 +684,7 @@ function renderBookshelf() {
   }
 }
 
-function deleteNoteById(noteId) {
+async function deleteNoteById(noteId) {
   if (notes.length <= 1) {
     alert("最後の1冊は削除できません。");
     return;
@@ -290,6 +693,9 @@ function deleteNoteById(noteId) {
   if (!target) return;
 
   if (confirm(`「${target.title || "無題のノート"}」を削除しますか？`)) {
+    for (const imgId of Object.values(target.pdfPages || {})) {
+      if (imgId) await idbDeleteImage(imgId);
+    }
     notes = notes.filter((n) => n.id !== noteId);
     if (activeNoteId === noteId) {
       activeNoteId = notes[0].id;
@@ -311,20 +717,11 @@ function applyCoverColor(color) {
 }
 
 function applyPaperStyle(style) {
-  const isGrid = style === "grid";
-
-  leftPageEl.classList.toggle("hidden", isGrid);
-  rightPageEl.classList.toggle("hidden", isGrid);
-  leftGridLayerEl.classList.toggle("hidden", !isGrid);
-  rightGridLayerEl.classList.toggle("hidden", !isGrid);
-
-  if (!isGrid) {
-    const classes = ["paper-blank", "paper-lined"];
-    [leftPageEl, rightPageEl].forEach((el) => {
-      el.classList.remove(...classes);
-      el.classList.add(`paper-${style}`);
-    });
-  }
+  const classes = ["paper-blank", "paper-lined"];
+  [leftPageEl, rightPageEl].forEach((el) => {
+    el.classList.remove(...classes);
+    if (style !== "grid") el.classList.add(`paper-${style}`);
+  });
 }
 
 function applyZoom() {
@@ -544,7 +941,6 @@ function renderGridForPage(layerEl, pageIndex, note) {
     }
   };
 
-  // コピー（Ctrl+C / Cmd+C）
   layerEl.oncopy = (e) => {
     if (e.target.tagName === "INPUT") return;
     if (!selectedCell || selectedCell.pageIndex !== pageIndex) return;
@@ -554,7 +950,6 @@ function renderGridForPage(layerEl, pageIndex, note) {
     e.clipboardData.setData("text/plain", text);
   };
 
-  // 切り取り（Ctrl+X / Cmd+X）
   layerEl.oncut = (e) => {
     if (e.target.tagName === "INPUT") return;
     if (!selectedCell || selectedCell.pageIndex !== pageIndex) return;
@@ -575,7 +970,6 @@ function renderGridForPage(layerEl, pageIndex, note) {
     updateCharCount();
   };
 
-  // 貼り付け（Ctrl+V / Cmd+V）
   layerEl.onpaste = (e) => {
     if (e.target.tagName === "INPUT") return;
     if (!selectedCell || selectedCell.pageIndex !== pageIndex) return;
@@ -748,6 +1142,27 @@ function renderEdgeTabs(note) {
   });
 }
 
+function renderSinglePane(note, pageIndex, textEl, gridEl, pdfEl, markerEl, stickyEl, placeholder) {
+  const hasPdf = Boolean(note.pdfPages && note.pdfPages[pageIndex]);
+  const isGrid = note.style === "grid";
+
+  textEl.classList.toggle("hidden", hasPdf || isGrid);
+  gridEl.classList.toggle("hidden", hasPdf || !isGrid);
+  pdfEl.classList.toggle("hidden", !hasPdf);
+
+  if (hasPdf) {
+    renderPdfLayer(pdfEl, pageIndex, note);
+  } else if (isGrid) {
+    renderGridForPage(gridEl, pageIndex, note);
+  } else {
+    textEl.value = note.pages[pageIndex] || "";
+    textEl.placeholder = placeholder;
+  }
+
+  renderMarkersForPage(markerEl, pageIndex, note);
+  renderStickiesForPage(stickyEl, pageIndex, note);
+}
+
 function renderEditor() {
   const note = getActiveNote();
   if (!note) return;
@@ -782,25 +1197,30 @@ function renderEditor() {
 
     const { leftIndex, rightIndex } = getVisiblePageIndices();
 
-    if (note.style === "grid") {
-      renderGridForPage(leftGridLayerEl, leftIndex, note);
-      if (!isSingle) {
-        renderGridForPage(rightGridLayerEl, rightIndex, note);
-      }
-    } else {
-      leftPageEl.value = note.pages[leftIndex] || "";
-      leftPageEl.placeholder = isSingle ? "ここに書く..." : "左ページに書く...";
-      if (!isSingle) {
-        rightPageEl.value = note.pages[rightIndex] || "";
-      }
-    }
-
+    renderSinglePane(
+      note,
+      leftIndex,
+      leftPageEl,
+      leftGridLayerEl,
+      leftPdfLayerEl,
+      leftMarkerLayerEl,
+      leftStickyLayerEl,
+      isSingle ? "ここに書く..." : "左ページに書く..."
+    );
     leftPageNumEl.textContent = `- ${leftIndex + 1} -`;
-    renderStickiesForPage(leftStickyLayerEl, leftIndex, note);
 
     if (!isSingle) {
+      renderSinglePane(
+        note,
+        rightIndex,
+        rightPageEl,
+        rightGridLayerEl,
+        rightPdfLayerEl,
+        rightMarkerLayerEl,
+        rightStickyLayerEl,
+        "右ページに書く..."
+      );
       rightPageNumEl.textContent = `- ${rightIndex + 1} -`;
-      renderStickiesForPage(rightStickyLayerEl, rightIndex, note);
     }
 
     prevPageBtn.disabled = false;
@@ -816,6 +1236,7 @@ function renderEditor() {
   renderEdgeTabs(note);
   updateCharCount();
   applyZoom();
+  updateMarkerToolUI();
 }
 
 function updateCharCount() {
@@ -922,7 +1343,47 @@ function closeTabModal() {
 shelfNewNoteBtn.addEventListener("click", createAndOpenNote);
 backToShelfBtn.addEventListener("click", showBookshelf);
 
-// 表示方法の切替（自動 / 見開き / 1ページ）
+exportJsonBtn.addEventListener("click", exportAllToJson);
+importJsonBtn.addEventListener("click", () => {
+  importJsonInputEl.value = "";
+  importJsonInputEl.click();
+});
+importJsonInputEl.addEventListener("change", () => {
+  const file = importJsonInputEl.files && importJsonInputEl.files[0];
+  if (file) importAllFromJson(file);
+});
+
+importPdfBtn.addEventListener("click", () => {
+  importPdfInputEl.value = "";
+  importPdfInputEl.click();
+});
+importPdfInputEl.addEventListener("change", () => {
+  const file = importPdfInputEl.files && importPdfInputEl.files[0];
+  if (file) importPdfIntoActiveNote(file);
+});
+
+// 蛍光ペンボタン
+markerModeBtn.addEventListener("click", () => {
+  markerTool = markerTool === "draw" ? "none" : "draw";
+  updateMarkerToolUI();
+});
+
+markerEraserBtn.addEventListener("click", () => {
+  markerTool = markerTool === "erase" ? "none" : "erase";
+  updateMarkerToolUI();
+});
+
+markerDots.forEach((dot) => {
+  dot.addEventListener("click", () => {
+    markerColor = dot.dataset.color;
+    markerDots.forEach((d) => d.classList.toggle("selected", d === dot));
+    if (markerTool !== "draw") {
+      markerTool = "draw";
+      updateMarkerToolUI();
+    }
+  });
+});
+
 viewModeEl.addEventListener("change", () => {
   viewMode = viewModeEl.value;
   localStorage.setItem(VIEW_MODE_KEY, viewMode);
@@ -930,7 +1391,6 @@ viewModeEl.addEventListener("change", () => {
   renderEditor();
 });
 
-// 画面幅が変わったら「自動」モード時に見開き⇔1ページを自動切替
 window.addEventListener("resize", () => {
   if (editorViewEl.classList.contains("hidden")) return;
   if (viewMode !== "auto") return;
@@ -1029,9 +1489,12 @@ coverViewEl.addEventListener("click", (e) => {
 
 bookCoverEl.addEventListener("click", (e) => {
   if (isBrowseMode) return;
+  if (markerTool !== "none") return;
   if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") return;
   if (e.target.closest(".sticky-note")) return;
   if (e.target.closest(".grid-cell")) return;
+  if (e.target.closest(".pdf-remove-btn")) return;
+  if (e.target.closest(".marker-line")) return;
 
   const rect = bookCoverEl.getBoundingClientRect();
   const clickX = e.clientX - rect.left;
@@ -1044,6 +1507,10 @@ bookCoverEl.addEventListener("click", (e) => {
 
 browseModeBtn.addEventListener("click", () => {
   isBrowseMode = !isBrowseMode;
+  if (isBrowseMode && markerTool !== "none") {
+    markerTool = "none";
+    updateMarkerToolUI();
+  }
   browseModeBtn.classList.toggle("active", isBrowseMode);
   browseModeBtn.textContent = `どこでもめくる：${isBrowseMode ? "ON" : "OFF"}`;
   browseOverlayEl.classList.toggle("hidden", !isBrowseMode);

@@ -84,6 +84,23 @@ body {
   --sticky-border: #bfa8e3;
 }
 
+/* ===== 蛍光ペンカラー（4色） ===== */
+.marker-yellow {
+  --marker-color: #fff176;
+}
+
+.marker-pink {
+  --marker-color: #ff9ec2;
+}
+
+.marker-blue {
+  --marker-color: #8fd3ff;
+}
+
+.marker-green {
+  --marker-color: #a6f0a2;
+}
+
 .btn-primary {
   padding: 9px 16px;
   background-color: #d98ea4;
@@ -112,6 +129,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   padding: 16px 32px;
   background-color: #fffafb;
   border-bottom: 1px solid #ead8de;
@@ -133,6 +151,30 @@ body {
 .shelf-count {
   font-size: 12px;
   color: #9e7e88;
+}
+
+.shelf-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-sub-header {
+  padding: 8px 13px;
+  border: 1px solid #e3cbd3;
+  border-radius: 6px;
+  background-color: #ffffff;
+  color: #7d5f68;
+  font-size: 12px;
+  font-weight: bold;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s;
+}
+
+.btn-sub-header:hover {
+  background-color: #fcf2f5;
 }
 
 .shelf-add-btn {
@@ -239,7 +281,6 @@ body {
   color: #3f2e24;
   word-break: break-word;
   display: -webkit-box;
-  line-clamp: 4;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
@@ -419,10 +460,94 @@ body {
   cursor: pointer;
 }
 
+/* 蛍光ペンコントロール */
+.marker-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid #e6d5dc;
+  border-radius: 7px;
+  background-color: #fffcfd;
+}
+
+.btn-marker,
+.btn-marker-eraser {
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background-color: transparent;
+  color: #7d5f68;
+  font-size: 12px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.btn-marker:hover,
+.btn-marker-eraser:hover {
+  background-color: #fcf2f5;
+}
+
+.btn-marker.active {
+  background-color: #fff1a8;
+  border-color: #e6cf5c;
+  color: #4a3b40;
+}
+
+.btn-marker-eraser.active {
+  background-color: #f3d5df;
+  border-color: #d98ea4;
+  color: #7d3f52;
+}
+
+.marker-color-picker {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 2px;
+}
+
+.marker-dot {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  background-color: var(--marker-color);
+  box-shadow: 0 0 0 1px rgba(90, 60, 70, 0.25);
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+
+.marker-dot:hover {
+  transform: scale(1.12);
+}
+
+.marker-dot.selected {
+  box-shadow: 0 0 0 2px #7d4e5d;
+  transform: scale(1.1);
+}
+
 .sticky-controls {
   display: flex;
   align-items: center;
   gap: 5px;
+}
+
+.btn-pdf {
+  padding: 5px 9px;
+  border: 1px solid #cbbda9;
+  border-radius: 6px;
+  background-color: #faf5ee;
+  color: #6b533c;
+  font-size: 12px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.btn-pdf:hover {
+  background-color: #f0e6d8;
 }
 
 .btn-sticky {
@@ -646,7 +771,7 @@ body {
   padding-left: 2px;
 }
 
-/* ===== 見開き / 1ページ ビュー（A4基準・罫線18px×37行がぴったり収まる高さ748px） ===== */
+/* ===== 見開き / 1ページ ビュー（A4基準・高さ748px） ===== */
 .book-cover {
   width: 1060px;
   height: 748px;
@@ -661,7 +786,6 @@ body {
   flex-shrink: 0;
 }
 
-/* 1ページ表示モード時（A4 1枚分） */
 .book-cover.single-mode {
   width: 530px;
 }
@@ -717,8 +841,10 @@ body {
   z-index: 4;
 }
 
-/* テキスト入力エリア（無地・罫線用：メイリオ 11px） */
+/* テキスト入力エリア（無地・罫線用：メイリオ 11px・蛍光ペンより前面） */
 .note-textarea {
+  position: relative;
+  z-index: 2;
   flex: 1;
   width: 100%;
   border: none;
@@ -758,8 +884,58 @@ body {
   background-position: 0 0;
 }
 
-/* ===== エクセル風の方眼（方眼選択時のみ表示） ===== */
+/* ===== PDF貼り付けページ（蛍光ペンより背面） ===== */
+.pdf-layer {
+  flex: 1;
+  position: relative;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #ffffff;
+  overflow: hidden;
+  padding: 6px;
+}
+
+.pdf-page-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+
+.pdf-remove-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 8px;
+  border: 1px solid #e3cbd3;
+  border-radius: 5px;
+  background-color: rgba(255, 250, 251, 0.92);
+  color: #8c5365;
+  font-size: 11px;
+  font-weight: bold;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background-color 0.15s;
+  z-index: 6;
+}
+
+.pdf-layer:hover .pdf-remove-btn {
+  opacity: 1;
+}
+
+.pdf-remove-btn:hover {
+  background-color: #fce1ea;
+  color: #b84255;
+}
+
+/* ===== エクセル風の方眼（方眼選択時のみ表示・蛍光ペンより前面） ===== */
 .grid-layer {
+  position: relative;
+  z-index: 2;
   flex: 1;
   padding: 12px 8px;
   display: flex;
@@ -776,7 +952,7 @@ body {
   grid-template-rows: repeat(37, 18px);
   border-top: 1px solid #ebd6de;
   border-left: 1px solid #ebd6de;
-  background-color: rgba(255, 253, 254, 0.7);
+  background-color: transparent;
   position: relative;
 }
 
@@ -832,6 +1008,57 @@ body {
   line-height: 16px;
   outline: none;
   z-index: 11;
+}
+
+/* ===== 蛍光ペンレイヤー（通常時は文字の後ろ・PDFの前、操作中のみ最前面） ===== */
+.marker-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 28px;
+  pointer-events: none;
+  z-index: 1;
+  touch-action: none;
+}
+
+.marker-layer.drawing {
+  pointer-events: auto;
+  cursor: crosshair;
+  z-index: 12;
+}
+
+.marker-layer.erasing {
+  pointer-events: auto;
+  cursor: not-allowed;
+  z-index: 12;
+}
+
+.marker-line {
+  position: absolute;
+  background-color: var(--marker-color);
+  opacity: 0.58;
+  border-radius: 3px;
+  mix-blend-mode: multiply;
+  pointer-events: auto;
+}
+
+.marker-layer.drawing .marker-line {
+  pointer-events: none;
+}
+
+.marker-layer.erasing .marker-line {
+  cursor: pointer;
+}
+
+.marker-layer.erasing .marker-line:hover {
+  opacity: 0.9;
+  outline: 1.5px dashed #b84255;
+}
+
+.marker-line.preview {
+  opacity: 0.42;
+  pointer-events: none;
 }
 
 .page-footer {
