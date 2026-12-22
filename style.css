@@ -1070,7 +1070,7 @@ body {
   letter-spacing: 1px;
   color: #aa8a95;
   border-top: 1px solid #f4e8ec;
-  background-color: #fffdfe;
+  background-color: transparent; /* ← #fffdfe から変更 */
   user-select: none;
   cursor: pointer;
 }
