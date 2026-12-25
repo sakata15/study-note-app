@@ -6,7 +6,8 @@ const ASSETS_TO_CACHE = [
   "./style.css",
   "./script.js",
   "./manifest.json",
-  "./icon.svg"
+  "./icon.svg",
+  "./icon.png"
 ];
 
 // インストール時に基本ファイルをキャッシュしてすぐ有効化
