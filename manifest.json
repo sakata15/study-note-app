@@ -1,7 +1,7 @@
 {
-  "name": "勉強ノートアプリ",
-  "short_name": "勉強ノート",
-  "description": "無地・罫線・方眼を選べる勉強用ノートアプリ",
+  "name": "ノートアプリ",
+  "short_name": "ノート",
+  "description": "無地・罫線・方眼を選べるノートアプリ",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#fdf6f8",
